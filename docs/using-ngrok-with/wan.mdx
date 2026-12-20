@@ -1,0 +1,93 @@
+# Using ngrok with Wan
+
+Wan is a free, open-source video generation model from Alibaba that creates short videos from a text prompt or a still image, similar to hosted services like Higgsfield. By combining Wan with ngrok, you can run it on your own GPU and give it a public endpoint, so you can generate videos from any device and share your instance with others.
+
+## What you'll need
+
+- The [ngrok agent](https://ngrok.com/download) installed on your system
+- A machine with an NVIDIA GPU. The lightweight Wan 2.2 5B model fits in about 8 GB of VRAM; the larger 14B models need 24 GB or more
+- [ComfyUI](https://www.comfy.org/) running on the same system
+- An [ngrok account](https://ngrok.com/signup)
+
+## 1. Connect the agent to your ngrok account
+
+Sign up for an account at [ngrok.com](https://ngrok.com/) and run:
+
+```bash
+ngrok config add-authtoken $YOUR_NGROK_AUTH_TOKEN
+```
+
+## 2. Install ComfyUI and download Wan
+
+The easiest way to run Wan locally is with ComfyUI, which ships a ready-made Wan workflow and handles model downloads for you. Follow the [ComfyUI installation guide](https://docs.comfy.org/get_started) for your platform, making sure you install a CUDA-enabled PyTorch build for your NVIDIA GPU.
+
+Clone and start ComfyUI:
+
+```bash
+git clone https://github.com/comfyanonymous/ComfyUI
+cd ComfyUI
+pip install -r requirements.txt
+python main.py
+```
+
+By default, ComfyUI will start on `http://localhost:8188`.
+
+Open ComfyUI in your browser, create a new workflow from a template, and pick **Video/Wan 2.2 5B Video Generation**. The template's download controls fetch the model files for you:
+
+- `wan2.2_ti2v_5B_fp16.safetensors` into `ComfyUI/models/diffusion_models/`
+- `umt5_xxl_fp8_e4m3fn_scaled.safetensors` into `ComfyUI/models/text_encoders/`
+- `wan2.2_vae.safetensors` into `ComfyUI/models/vae/`
+
+The 5B model does both text-to-video and image-to-video and fits on consumer GPUs. If you have a 24 GB or larger card, the 14B text-to-video and image-to-video templates produce higher quality at 720p. All Wan 2.2 weights are released under the Apache 2.0 license, so running them for personal or commercial projects is free.
+
+Type a prompt into the positive prompt node, queue the workflow, and wait for ComfyUI to render your first video to confirm everything works before exposing it.
+
+## 3. Create an endpoint for your ComfyUI server
+
+In a new terminal window, start an ngrok tunnel to your local ComfyUI port:
+
+```bash
+ngrok http 8188 --host-header=localhost
+```
+
+ngrok will generate a public forwarding URL like `https://abcd1234.ngrok.app`.
+This URL now provides public access to your local Wan instance.
+
+## 4. Generate videos from anywhere
+
+Open your ngrok URL in any browser, on your phone or any other machine, and you'll see your own ComfyUI workspace with Wan loaded. Enter a prompt, queue the generation, and download the finished MP4 when it renders.
+
+ComfyUI also exposes a JSON API on the same port, so you can queue workflows programmatically with the ngrok URL from scripts on other machines:
+
+```bash
+curl https://abcd1234.ngrok.app/history
+```
+
+Last thing, you now have a public endpoint for your video generation instance, which means anyone on the internet could find it and use it.
+
+## 5. Protect your Wan instance with basic auth
+
+You may not want everyone to be able to generate videos on your GPU. ngrok can quickly add authentication without any changes to ComfyUI.
+Explore [Traffic Policy](/docs/traffic-policy) to understand all the ways ngrok can protect your endpoint.
+
+Create a new `traffic-policy.yml` file and paste in the policy below, which uses the [`basic-auth` Traffic Policy action](/traffic-policy/actions/basic-auth/) to only allow visitors with the credentials `user:password1` or `admin:password2` to access your app.
+
+```yaml
+on_http_request:
+  - actions:
+      - type: basic-auth
+        config:
+          realm: sample-realm
+          credentials:
+            - user:password1
+            - admin:password2
+          enforce: true
+```
+
+Start the agent again with the `--traffic-policy-file` flag:
+
+```bash
+ngrok http 8188 --traffic-policy-file traffic-policy.yml --host-header=localhost
+```
+
+Your video generation instance is now locked down to only accept authenticated users.
